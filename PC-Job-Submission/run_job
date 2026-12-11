@@ -1037,6 +1037,12 @@ while [[ $TMP_NAME != '---------'* && $move_file == true ]]; do
         filelist=(${filelist//$JOBTMPDIR\//})
     fi
 
+    # Make subdir for files stored in sub-folders
+
+    if [[ ${SAVED_NAME: -1} == '/' && ${#filelist[@]} -ge 1 ]]; then
+        mkdir -p "$OUTDIR/$SAVED_NAME"
+    fi
+
     for file in ${filelist[@]}; do
 
         # Make sure the file is not empty
@@ -1056,7 +1062,6 @@ while [[ $TMP_NAME != '---------'* && $move_file == true ]]; do
         # If SAVED_NAME ends with '/', update it
 
         if [[ ${SAVED_NAME: -1} == '/' ]]; then
-            mkdir -p "$OUTDIR/$SAVED_NAME"
             SAVED_NAME_REAL="$SAVED_NAME${file##*/}"
         fi
 
@@ -1080,6 +1085,10 @@ while [[ $TMP_NAME != '---------'* && $move_file == true ]]; do
         ls -l $JOBTMPDIR/$file | awk '{printf("  %-8s %s %s %s\n"),$5,$6,$7,$8}' 2>&1 | tee -a $OUTDIR/$OUTPUT
         cp -r $JOBTMPDIR/$file $OUTDIR/$SAVED_NAME_REAL
     done
+    # for empty files in subfolder
+    if [[ -d "$OUTDIR/$SAVED_NAME" && ! $(ls "$OUTDIR/$SAVED_NAME") ]]; then
+        rm -r "$OUTDIR/$SAVED_NAME"
+    fi
 
     LINE_POSTCALC=$(( ${LINE_POSTCALC%%:*} + 1 ))
     SAVED_NAME=$(awk 'NR=="'$LINE_POSTCALC'"{printf("%s", substr($0,1,21))}' $SETFILE | sed "s/\[job.*\]/$JOBNAME/g" | sed "s/\s//g")

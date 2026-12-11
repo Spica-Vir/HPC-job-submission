@@ -263,7 +263,7 @@ while [[ $TMP_NAME != '---------'* && $move_file == true ]]; do
         cp $JOBTMPDIR/$file $OUTDIR/$SAVED_NAME_REAL
     done
     # for empty files in subfolder
-    if [[ ${SAVED_NAME: -1} == '/' && ! $(ls "$OUTDIR/$SAVED_NAME") ]]; then
+    if [[ -d "$OUTDIR/$SAVED_NAME" && ! $(ls "$OUTDIR/$SAVED_NAME") ]]; then
         rm -r "$OUTDIR/$SAVED_NAME"
     fi
 
