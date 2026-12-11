@@ -62,13 +62,11 @@ EOF
 #---- END_USER ----#
     fi
 
-    # Expand directory input such as ~/test, $HOME/test, or ${SCRATCH}/test.
-
     if [[ ${SCRIPTDIR: -1} == '/' ]]; then
         SCRIPTDIR=${SCRIPTDIR%/*}
     fi
 
-    if [[ $SCRIPTDIR == '~' || $SCRIPTDIR == '~/'* ]]; then
+    if [[ ${SCRIPTDIR:0:1} == '~' ]]; then
         SCRIPTDIR="$HOME${SCRIPTDIR:1}"
     fi
 

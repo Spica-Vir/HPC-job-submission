@@ -67,7 +67,7 @@ EOF
     fi
 
     
-    if [[ $SCRIPTDIR == '~' || $SCRIPTDIR == '~/'* ]]; then
+    if [[ ${SCRIPTDIR:0:1} == '~' ]]; then
         SCRIPTDIR="$HOME${SCRIPTDIR:1}"
     fi
 
