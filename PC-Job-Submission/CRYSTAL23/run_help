@@ -30,14 +30,14 @@ EOF
 # Instructions of user-defined commands
 
 function print_GENSUB_HOWTO_ {
-    SOURCE="${CTRLDIR}/run_job"
-    bash ${SOURCE} -help
+    SOURCE="$CTRLDIR/run_job"
+    bash $SOURCE -help
 }
 
 print_ALIAS_HOWTO_
 
 if [[ $1 == 'gensub' ]]; then
-    CONFIGDIR=`realpath $(dirname $0)`
-    CTRLDIR=`realpath ${CONFIGDIR}/../`
+    CONFIGDIR=$(realpath $(dirname $0))
+    CTRLDIR=$(realpath ${CONFIGDIR}/../)
     print_GENSUB_HOWTO_
 fi

@@ -2,10 +2,12 @@
 SUBMISSION_EXT
 
 NCPU_PER_NODE
+128
 
 MEM_PER_NODE
 
 NTHREAD_PER_PROC
+ 1
 
 NGPU_PER_NODE
 
@@ -21,6 +23,9 @@ TIME_OUT
 
 JOB_TMPDIR
  default
+
+OUTPUT_SOURCE
+screen
 
 
 # Executables
@@ -38,7 +43,7 @@ pcrys      mpiexec -np ${V_NP}                                          Pcrystal
 mppcrys    mpiexec -np ${V_NP}                                          MPPcrystal                                                   Massive parallel crystal calculation
 pprop      mpiexec -np ${V_NP}                                          Pproperties                                                  Parallel properties calculation
 scrys      mpiexec -np 1                                                crystal < INPUT                                              Serial crystal calculation OMP
-sprop      mpiexec -np 1                                                properties < INPUT                                           Serial properties calculation OMP
+pprop      mpiexec -np 1                                                properties < INPUT                                           Serial properties calculation OMP
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 
@@ -47,79 +52,98 @@ PRE_CALC    [jobname]    [jobname]/[refname]
 -----------------------------------------------------------------------------------
 SAVED                TEMPORARY            DEFINITION
 -----------------------------------------------------------------------------------
-[jobname].d12        INPUT                Crystal input file
-[jobname].d3         INPUT                Properties input file
-[jobname].gui        fort.34              Geometry input
-[jobname].POINTCHG   POINTCHG.INP         Dummy atoms with 0 mass and given charge
+[job].d12            INPUT                Crystal input file
+[job].d3             INPUT                Properties input file
+[job].gui            fort.34              Geometry input
+[job].POINTCHG       POINTCHG.INP         Dummy atoms with 0 mass and given charge
 -----------------------------------------------------------------------------------
 
 REF_FILE    [refname]    [jobname]/[refname]
 -----------------------------------------------------------------------------------
 KEYWORD              TEMPORATY            DEFINITION
 -----------------------------------------------------------------------------------
-[refname].f9         fort.20              Last step wavefunction - crystal input
-[refname].f9         fort.9               Last step wavefunction - properties input
-[refname].OPTINFO    OPTINFO.DAT          Optimisation restart data
-[refname].FREQINFO   FREQINFO.DAT         Frequency restart data
-[refname].freqtsk/   *                    Frequency restart data multitask
-[refname].BORN       BORN.DAT             Born tensor
-[refname].TENS_RAMAN TENS_RAMAN.DAT       Raman tensor
-[refname].f13        fort.13              Binary reducible density matrix
-[refname].f28        fort.28              Binary IR intensity restart data
-[refname].f80        fort.81              Wannier funcion - input
-[refname].f31        fort.32              Derivative of density matrix
+[ref].f9             fort.20              Last step wavefunction - crystal input
+[ref].f9             fort.9               Last step wavefunction - properties input
+[ref].OPTINFO        OPTINFO.DAT          Optimisation restart data
+[ref].FREQINFO       FREQINFO.DAT         Frequency restart data
+[ref].freqtsk/       *                    Frequency restart data multitask
+[ref].BORN           BORN.DAT             Born tensor
+[ref].TENS_RAMAN     TENS_RAMAN.DAT       Raman tensor
+[ref].f13            fort.13              Binary reducible density matrix
+[ref].f28            fort.28              Binary IR intensity restart data
+[ref].f80            fort.81              Wannier funcion - input
+[ref].f31            fort.32              Derivative of density matrix
 -----------------------------------------------------------------------------------
 
 POST_CALC   [jobname]    [jobname]
 -----------------------------------------------------------------------------------
 SAVED                TEMPORARY            DEFINITION
 -----------------------------------------------------------------------------------
-[jobname].ERROR      fort.87              Error report
-[jobname].gui        fort.34              Geometry, CRYSTAL fort34 format
-[jobname].xyz        fort.33              Geometry, non-periodic xyz format
-[jobname].cif        GEOMETRY.CIF         Geometry, cif format (CIFPRT/CIFPRTSYM)
-[jobname].FINDSYM    FINDSYM.DAT          Geometry, for FINDSYM
-[jobname].GAUSSIAN   GAUSSIAN.DAT         Geometry, for Gaussian98/03
-[jobname].STRUC      STRUC.INCOOR         Geometry, STRUC.INCOOR format
-[jobname].f9         fort.9               Last step wavefunction - crystal output
-[jobname].f98        fort.98              Formatted wavefunction
-[jobname].PPAN       PPAN.DAT             Mulliken population
-[jobname].SCFLOG     SCFOUT.LOG           SCF output per step
-[jobname].OPTINFO    OPTINFO.DAT          Optimisation restart data
-[jobname].HESSOPT    HESSOPT.DAT          Hessian matrix per optimisation step
-[jobname].optstory/  opt*                 Optimised geometry per step 
-[jobname].FREQINFO   FREQINFO.DAT         Frequency restart data
-[jobname].freqtsk/   FREQINFO.DAT.tsk*    Frequency restart data multitask
-[jobname].f13        fort.13              Binary reducible density matrix
-[jobname].f28        fort.28              Binary IR intensity restart data
-[jobname].f80        fort.80              Wannier funcion - output
-[jobname].scanmode/  SCAN*                Displaced geometry along scanned mode
-[jobname].f25        fort.25              Data in Crgra2006 format
-[jobname].PHONBANDS  PHONBANDS.DAT        Phonon bands xmgrace format
-[jobname].PHONDOS    PHONDOS.DAT          Phonon DOS xmgrace format
-[jobname].IRDIEL     IRDIEL.DAT           IR dielectric function
-[jobname].IRREFR     IRREFR.DAT           IR refractive index
-[jobname].IRSPEC     IRSPEC.DAT           IR absorbance and reflectance
-[jobname].BORN       BORN.DAT             Born tensor
-[jobname].RAMSPEC    RAMSPEC.DAT          Raman spectra
-[jobname].TENS_RAMAN TENS_RAMAN.DAT       Raman tensor
-[jobname].EOSINFO    EOSINFO.DAT          QHA and equation of states information
-[jobname].f31        fort.31              Derivative of density matrix / Proeprties 3D grid data
-[jobname].GRED       GRED.DAT             Real space information for cryapi_inp
-[jobname].KRED       KRED.DAT             K space information for cryapi_inp
-[jobname].DIEL       DIEL.DAT             Dielectric constants
-[jobname].BAND       BAND.DAT             Band xmgrace format 
-[jobname].DOSS       DOSS.DAT             DOS xmgrace format
-[jobname]_CHG.CUBE   DENS_CUBE.DAT        3D charge density Gaussian CUBE format
-[jobname].RHOLINE    RHOLINE.DAT          1D charge density and gradient
-[jobname]_SPIN.CUBE  SPIN_CUBE.DAT        3D spin density CUBE format
-[jobname]_POT.CUBE   POT_CUBE.DAT         3D electrostatic potential CUBE format  
-[jobname].POTC       POTC.DAT             Electrostatic potential and derivatives
+[job].ERROR          fort.87              Error report
+[job].gui            fort.34              Geometry, CRYSTAL fort34 format
+[job].xyz            fort.33              Geometry, non-periodic xyz format
+[job].cif            GEOMETRY.CIF         Geometry, cif format (CIFPRT/CIFPRTSYM)
+[job].FINDSYM        FINDSYM.DAT          Geometry, for FINDSYM
+[job].GAUSSIAN       GAUSSIAN.DAT         Geometry, for Gaussian98/03
+[job].STRUC          STRUC.INCOOR         Geometry, STRUC.INCOOR format
+[job].f9             fort.9               Last step wavefunction - crystal output
+[job].f98            fort.98              Formatted wavefunction
+[job].PPAN           PPAN.DAT             Mulliken population
+[job].SCFLOG         SCFOUT.LOG           SCF output per step
+[job].OPTINFO        OPTINFO.DAT          Optimisation restart data
+[job].HESSOPT        HESSOPT.DAT          Hessian matrix per optimisation step
+[job].optstory/      opt*                 Optimised geometry per step 
+[job].FREQINFO       FREQINFO.DAT         Frequency restart data
+[job].freqtsk/       FREQINFO.DAT.tsk*    Frequency restart data multitask
+[job].f13            fort.13              Binary reducible density matrix
+[job].f28            fort.28              Binary IR intensity restart data
+[job].f80            fort.80              Wannier funcion - output
+[job].scanmode/      SCAN*                Displaced geometry along scanned mode
+[job].f25            fort.25              Data in Crgra2006 format
+[job].PHONBANDS      PHONBANDS.DAT        Phonon bands xmgrace format
+[job].PHONDOS        PHONDOS.DAT          Phonon DOS xmgrace format
+[job].IRDIEL         IRDIEL.DAT           IR dielectric function
+[job].IRREFR         IRREFR.DAT           IR refractive index
+[job].IRSPEC         IRSPEC.DAT           IR absorbance and reflectance
+[job].BORN           BORN.DAT             Born tensor
+[job].RAMSPEC        RAMSPEC.DAT          Raman spectra
+[job].TENS_RAMAN     TENS_RAMAN.DAT       Raman tensor
+[job].EOSINFO        EOSINFO.DAT          QHA and equation of states information
+[job].f31            fort.31              Derivative of density matrix / Proeprties 3D grid data
+[job].GRED           GRED.DAT             Real space information for cryapi_inp
+[job].KRED           KRED.DAT             K space information for cryapi_inp
+[job].DIEL           DIEL.DAT             Dielectric constants
+[job].BAND           BAND.DAT             Band xmgrace format 
+[job].DOSS           DOSS.DAT             DOS xmgrace format
+[job]_CHG.CUBE       DENS_CUBE.DAT        3D charge density Gaussian CUBE format
+[job].RHOLINE        RHOLINE.DAT          1D charge density and gradient
+[job]_SPIN.CUBE      SPIN_CUBE.DAT        3D spin density CUBE format
+[job]_POT.CUBE       POT_CUBE.DAT         3D electrostatic potential CUBE format  
+[job].POTC           POTC.DAT             Electrostatic potential and derivatives
+[job].f35            fort.35              Fermi surface plot data
+[job].SIGMA          SIGMA.DAT            Electrical conductivity
+[job].SEEBECK        SEEBECK.DAT          Seebeck coefficient
+[job].SIGMAS         SIGMAS.DAT           SigmaS
+[job].KAPPA          KAPPA.DAT            Thermal conductivity
+[job].TDF            TDF.DAT              Distribution function
+[job].SURFRHOO       SURFRHOO.DAT
+[job].SURFSPDE       SURFSPDE.DAT
+[job].SURFGRHO       SURFGRHO.DAT
+[job].SURFLAPP       SURFLAPP.DAT
+[job].SURFLAPM       SURFLAPM.DAT
+[job].SURFKKIN       SURFKKIN.DAT
+[job].SURFGKIN       SURFGKIN.DAT
+[job].SURFVIRI       SURFVIRI.DAT
+[job].SURFELFB       SURFELFB.DAT
+[job].TRAJGRAD       TRAJGRAD.DAT
+[job].MOLGRAPH       MOLGRAPH.DAT
+[job].TRAJMOLG       TRAJMOLG.DAT
+[job].P2DCRYIN       P2DCRYIN.DAT
 -----------------------------------------------------------------------------------
                          
 
 JOB_SUBMISSION_TEMPLATE
------------------------------------------------------------------------------------
+----------------------------------------------------------------------------------------
 
------------------------------------------------------------------------------------
+----------------------------------------------------------------------------------------
 

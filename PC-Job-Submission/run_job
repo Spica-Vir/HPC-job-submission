@@ -1,16 +1,22 @@
 #!/bin/bash
 
-# General input format
-# runcrys --np NCPU --in input --ref refname
-# NCPU: int, number of CPUs used
-# input: str, input .d3 file, basename recommanded
-# refname: str, optional, basename of the reference SCF calculation. (With extension also accepted)
+# Basic input format
+# run_job -set SETFILE -x EXELABEL -np NP -nt NT -ng NG -in INFILE -ref REFNAME -wt WT --
+# SETFILE   : str, path to the settings file that define the variables
+# EXELABEL  : str, executable lables; see the `LABEL` column of `EXE_TABLE`
+# NP        : int, optional, total number of processes (default: NCPU_PER_NODE for NG = 0; NG for NG != 0)
+# NT        : int, optional, number of threads per process (default: NTHREAD_PER_PROC)
+# NG        : int, optional, total number of GPUs (default: 0)
+# WT        : str, optional, walltime in `hh:mm` (default: infinite)
+# INFILE    : str, input file
+# REFNAME   : str, optional, name of the previous run
+# The sequence of input parameters can be changed.
 
 function get_input_ {
 
-    # List of flags: -set, -x, -np, -nt, -in, -ref, -name, -help
+    # List of flags: -set, -x, -np, -nt, -ng, -in, -ref, -name, -help
 
-    param_list=$(getopt -a -l help,x:,set:,np:,nt:,in:,ref:,name: -n "$0" -- ${in_var} 2> /dev/null) 
+    param_list=$(getopt -a -l help,x:,set:,np:,nt:,ng:,in:,ref:,name: -n "$0" -- ${in_var} 2> /dev/null)
     cat << EOF
     INPUT parameters:
         ${param_list}
@@ -21,27 +27,24 @@ EOF
     while [[ true ]]; do
         case $1 in
         --help )
-            print_HOWTO_; exit ;;
+            print_HOWTO_; exit 0;;
         --set )
             shift; SETFILE=$(realpath $1) ;;
         --x ) 
             shift; EXELABEL+=($1) ;;
         --in ) 
-            shift;
-            INFILE+=$(realpath $1); INNAMETMP=${INFILE%.*}; INNAME+=${INNAMETMP##*/} ;;
+            shift; INFILE+=($1) ;;
         --ref ) 
             shift;
-            if [[ ! -z $1 ]]; then
-                REFNAMETMP=$1;
-                REFNAMETMP=${REFNAMETMP%.*};
-                REFNAME+=${REFNAMETMP##*/};
-            fi ;;
+            shift; REFNAME+=($1) ;;
         --np ) 
             shift; NP=$1 ;;
         --nt ) 
             shift; NT=$1 ;;
-        --name )
-            shift; TMPJOBNAME=$1 ;;
+        --ng )
+            shift; NG=$1 ;;
+        --wt )
+            shift; WT+=($1) ;;
         -- ) 
             break ;;
         * ) 
@@ -51,7 +54,7 @@ EOF
 
 EOF
             print_HOWTO_
-            exit ;;
+            exit 1;;
         esac
         shift
     done
@@ -60,30 +63,30 @@ EOF
     check_SETFILE_
     check_EXELABEL_
     check_INFILE_
-    if [[ ! -z ${REFNAME} ]]; then
+    if [[ ! -z $REFNAME ]]; then
         check_REFNAME_
     else
         for ((i=0; i<${#EXELABEL[@]}; i++)); do
             REFNAME+=('no')
         done
     fi
-    check_NP_
-    check_NT_
-    if [[ ${#EXELABEL[@]} -gt 1 ]]; then
-        set_multijob_name_
-    fi
+    check_NPTG_
+    check_WT_
 
     cat << EOF
-Formatted INPUT parameters:
------------------------------------------
-    Number of processors = ${NP}
-    Number of threads    = ${NT}
-    Executable label(s)  = ${EXELABEL[@]}
-    Input file(s)        = ${INFILE[@]}
-    Reference job(s)     = ${REFNAME[@]}
-    Settings             = ${SETFILE}
------------------------------------------
 
+----------------------------------------------------------------
+Job setups:
+----------------------------------------------------------------
+    Number of processes    = $NP
+    Threads per process    = $NT
+    Number of GPUs         = $NG
+    Executable label(s)    = ${EXELABEL[@]}
+    Commands               = ${COMMAND[@]}
+    Input directory        = $INPDIR
+    Input file(s)          = ${INFILE[@]}
+    Reference job(s)       = ${REFNAME[@]}
+----------------------------------------------------------------
 EOF
 }
 
@@ -95,11 +98,11 @@ function check_SETFILE_ {
     ERROR:
         File 'settings' not found.
 
-        Specified directory : ${SETFILE}
+        Specified directory : $SETFILE
 
 EOF
         print_HOWTO_SETFILE_
-        exit
+        exit 1
     fi
 }
 
@@ -121,43 +124,43 @@ function check_EXELABEL_ {
     
     # No -x input
 
-    if [[ -z ${EXELABEL} ]]; then
+    if [[ -z $EXELABEL ]]; then
         cat << EOF
     ERROR:
         Executable label must be specified by '-x' flag.
 
 EOF
         print_HOWTO_EXELABEL_
-        exit
+        exit 1
     fi
 
     # Executable label not found
 
     for exe in ${EXELABEL[@]}; do
-        line_exe=`grep -nw 'EXE_TABLE' ${SETFILE}`
-        line_exe=`echo "scale=0;${line_exe%%:*}+4" | bc`
-        avail_exe=`echo $(awk 'NR=="'${line_exe}'"{printf("%s", substr($0,1,11))}' ${SETFILE})`
+        line_exe=$(grep -nw 'EXE_TABLE' $SETFILE)
+        line_exe=$(( ${line_exe%%:*} + 4 ))
+        avail_exe=$(awk 'NR=="'$line_exe'"{printf("%s", substr($0,1,11))}' "$SETFILE" | xargs)
         found_exe=false
-        while [[ ${avail_exe} != '---------'* ]]; do
-            echo ${exe} | grep -i -E "^${avail_exe}$" > /dev/null 2>&1
+        while [[ $avail_exe != '---------'* ]]; do
+            echo $exe | grep -i -E "^$avail_exe$" > /dev/null 2>&1
             if [[ $? -eq 0 ]]; then
                 found_exe=true
-                MPICOMMAND+=("`echo $(awk 'NR=="'${line_exe}'"{printf("%s", substr($0,12,61))}' ${SETFILE})`")
-                COMMAND+=("`echo $(awk 'NR=="'${line_exe}'"{printf("%s", substr($0,73,61))}' ${SETFILE})`")
+                MPICOMMAND+=("$(awk 'NR=="'$line_exe'"{printf("%s", substr($0,12,61))}' "$SETFILE" | xargs)")
+                COMMAND+=("$(awk 'NR=="'$line_exe'"{printf("%s", substr($0,73,61))}' "$SETFILE" | xargs)")
                 break
             fi
-            line_exe=`echo "scale=0;${line_exe}+1" | bc`
-            avail_exe=`echo $(awk 'NR=="'${line_exe}'"{printf("%s", substr($0,1,11))}' ${SETFILE})`
+            line_exe=$(( line_exe + 1 ))
+            avail_exe=$(awk 'NR=="'$line_exe'"{printf("%s", substr($0,1,11))}' "$SETFILE" | xargs)
         done
-        if [[ ${found_exe} != true ]]; then
+        if [[ $found_exe != true ]]; then
             cat << EOF
     ERROR:
-        Label not found. Check 'EXE_TABLE' of ${SETFILE}.
+        Label not found. Check 'EXE_TABLE' of $SETFILE.
 
-        Executable label : ${exe}
+        Executable label : $exe
 
 EOF
-            exit
+            exit 1
         fi
     done
 }
@@ -170,7 +173,7 @@ function print_HOWTO_EXELABEL_ {
     -x flag
 
     Label of executable + in-line option, case insensitive.
-    Defined in the 'EXE_TABLE' of ${SETFILE}. 
+    Defined in the 'EXE_TABLE' of $SETFILE.
 
 EOF
 }
@@ -181,7 +184,7 @@ function check_INFILE_ {
 
     # No -in input / number of -in not consistent with number of -x
 
-    if [[ -z ${INFILE} || ${#INFILE[@]} -ne ${#EXELABEL[@]} ]]; then
+    if [[ -z $INFILE || ${#INFILE[@]} -ne ${#EXELABEL[@]} ]]; then
                 cat << EOF
     ERROR:
         Input files must be specified by '-in' flag and consistent
@@ -189,49 +192,41 @@ function check_INFILE_ {
 
 EOF
         print_HOWTO_INFILE_
-        exit
+        exit 1
     fi
 
     for (( i = 0; i < ${#INFILE[@]}; i++ )); do
 
         # Specified input not found / empty
 
-        file=${INFILE[${i}]}
-        file=${INPDIR}/${file##*/}
-        if [[ ! -e ${file} || ! -s ${file} ]]; then
+        file=${INFILE[$i]}
+        file=$INPDIR/${file##*/}
+        if [[ ! -e $file || ! -s $file ]]; then
             cat << EOF
     ERROR:
         Input file does not exit / is empty. 
 
-        Supposed input : ${file}
+        Supposed input : $file
 
 EOF
-            exit
+            exit 1
         fi
 
         # output exists
 
         output=${file%.*}.out
-        if [[ -e ${output} && -s ${output} ]]; then
+        if [[ -e $output && -s $output ]]; then
             cat << EOF
     ERROR:
         Output file exists. Move it to a safe place or remove it. 
 
-        Output : ${output}
+        Output : $output
 
 EOF
-            exit
+            exit 1
         fi
-        echo "Calculation output will be found in ${output}"
+        echo "Calculation output will be found in $output"
     done
-
-    # set jobname if only one input is generated
-
-    if [[ ${#INFILE[@]} -eq 1 ]]; then
-        JOBNAME=${INFILE[0]%.*}
-        JOBNAME=${JOBNAME##*/}
-        echo "Base name of temporary job files : ${JOBNAME}"
-    fi
 }
 
 # Instruction for input file
@@ -263,25 +258,26 @@ function check_REFNAME_ {
 
 EOF
         print_HOWTO_REFNAME_
-        exit
+        exit 1
     fi
 
     # Wheter the file(s) with string ${REFNAME} exist
 
     for (( i = 0; i < ${#REFNAME[@]}; i++ )); do
         ref=${REFNAME[$i]}
-        if [[ ${ref} == 'no' ]]; then
+        if [[ $ref == 'no' ]]; then
             continue
         else
-            if [[ -z $(find ${INPDIR} -maxdepth 1 -name "*${ref}*") ]]; then
+            if [[ -z $(find $INPDIR -maxdepth 1 -name "*$ref*") ]]; then
                 cat << EOF
    ERROR:
-        ${ref}* not found in ${INPDIR}/ and its 1st level sub-directories.
+        $ref* not found in $INPDIR/ and its 1st level sub-directories.
 
-        Refname -ref  : ${ref}
+        Refname -ref  : $ref
 
 EOF
-                exit
+                print_HOWTO_REFNAME_
+                exit 1
             fi
         fi
     done
@@ -307,120 +303,175 @@ function print_HOWTO_REFNAME_ {
 EOF
 }
 
-# Check number of CPUs
+# Check number of processes, threads and GPUs
 
-function check_NP_ {
+function check_NPTG_ {
 
-    # No -np input
+    # Get defaults
+    # CPU per node
 
-    if [[ -z ${NP} || ${NP} -eq 0 ]]; then
-        cat << EOF
-    WARNING:
-        Reasonable number of CPUs MUST BE specified. 
-        Set to default value NP=1.
+    DNP=$(grep -w -A 1 'NCPU_PER_NODE' "$SETFILE" | tail -1 | xargs)
+
+    # threads per process
+
+    DNT=$(grep -w -A 1 'NTHREAD_PER_PROC' "$SETFILE" | tail -1 | xargs)
+
+    # Max GPU per node
+
+    DNG=$(grep -w -A 1 'NGPU_PER_NODE' "$SETFILE" | tail -1 | xargs)
+
+    # Check np, nt and ng. If non-integeter is used, a format change is done without warnings
+
+    if [[ -z $NG ]]; then # No -ng
+        NG=0
+    else # -ng greater than default
+        if [[ $NG -gt $DNG ]]; then
+            cat << EOF
+    ERROR:
+        ng = $NG is larger than the allowed max, NGPU_PER_NODE = $DNG.
 
 EOF
-        NP=1
+        print_HOWTO_NPTG_
+        exit 1
+        fi
     fi
 
-    CHECK_IF_NP_IS_AN_INTEGER=`echo $NP | awk 'BEGIN{S="YES"};{
-        L=length($1);
-        for(i=1;i<=L;i++){
-            if(substr($1,i,1) !~  /[0-9]/ ){
-                S="NO";
-                exit
-            }
-        }};END{print S}'`
-
-    if [[ ${CHECK_IF_NP_IS_AN_INTEGER} == "NO" ]]; then
-        cat << EOF
-    ERROR:
-        Number of nodes has to be an integer. 
-        Check the value: ${NP}
+    if [[ -z $NP ]]; then # No -np
+        if [[ $NG -eq 0 ]]; then
+            NP=$NG 
+        else
+            NP=$DNP
+            cat << EOF
+    WARNING:
+        Reasonable number of processes MUST BE specified.
+        Set NP to the allowed max, NCPU_PER_NODE = $NP.
 
 EOF
-        print_HOWTO_NP_
-        exit
+        fi
+    else
+        if [[ $NP -gt $DNP ]]; then # -ng greater than default
+            cat << EOF
+    ERROR:
+        np = $NP is larger than the allowed max, NCPU_PER_NODE = $DNP.
+
+EOF
+        print_HOWTO_NPTG_
+        exit 1
+        fi
+    fi
+
+    if [[ -z $NT ]]; then
+        NT=$DNT
+    fi
+
+    NG=$(printf "%i" $NG)
+    NP=$(printf "%i" $NP)
+    NT=$(printf "%i" $NT)
+
+    if [[ $(( NT * NP )) -gt $DNP ]]; then
+        cat << EOF
+    WARNING:
+        Sub-core threading enabled for np = $NP, nt = $NT, since nt * np > NCPU_PER_NODE = $DNP. 
+        Check if this is what you want.
+
+EOF
     fi
 }
 
-# Instruction for NP
+# Instruction for NP, NT, NG
 
-function print_HOWTO_NP_ {
+function print_HOWTO_NPTG_ {
     cat << EOF
     -------------------------------------------
     -np flag
 
-    The number of CPUs, an integer.
+    Number of processes, efaults to NCPU_PER_NODE
+    for CPU jobs, or \`-ng\` for GPU jobs.
 
-EOF
-}
-
-# Check number of threads
-
-function check_NT_ {
-
-    # No -nt input. Use default = 1
-
-    if [[ -z ${NT} || ${NT} -eq 0 ]]; then
-        NT=1
-    fi
-
-    CHECK_IF_NT_IS_AN_INTEGER=`echo $NT | awk 'BEGIN{S="YES"};{
-        L=length($1);
-        for(i=1;i<=L;i++){
-            if(substr($1,i,1) !~  /[0-9]/ ){
-                S="NO";
-                exit
-            }
-        }};END{print S}'`
-
-    if [[ ${CHECK_IF_NT_IS_AN_INTEGER} == "NO" ]]; then
-        cat << EOF
-    ERROR:
-        Number of nodes has to be an integer. 
-        Check the value: ${NT}
-
-EOF
-        print_HOWTO_NT_
-        exit
-    fi
-}
-
-# Instruction for NT
-
-function print_HOWTO_NT_ {
-    cat << EOF
-    -------------------------------------------
     -nt flag
 
-    The number of threads, an integer.
+    Number of threads per process. Defaults to NTHREAD_PER_PROC.
+
+    -ng flag
+
+    Number of GPUs. Defaults to 0 (CPU jobs).
 
 EOF
 }
 
-# Set a universial name for multiple jobs
+# Check walltime
 
-function set_multijob_name_ {
-    if [[ -z ${TMPJOBNAME} ]]; then
-        JOBNAME=${INFILE[0]%.*}_et_al
-        JOBNAME=${JOBNAME##*/}
+function check_WT_ {
+
+    if [[ ! -z $WT ]]; then
+
+        # If '-wt' is set, it should be consistent with '-x'
+
+        if [[ ${#WT[@]} -ne ${#EXELABEL[@]} ]]; then
+            cat << EOF
+    ERROR:
+       The number of walltime flag '-wt', if set, MUST BE consistent with that of '-x' flags.
+
+EOF
+            print_HOWTO_WT_
+            exit 1
+        fi
+
+        # Check walltime format
+
+        for (( i = 0; i < ${#WT[@]}; i++ )); do
+            separator=$(printf '%s' "$WT" | grep ':')
+            if [[ -z $separator ]]; then
+                cat << EOF
+    WARNING:
+        Separator not specified, any number will be regarded as minutes.
+
+EOF
+                hh=$(printf "%02d\n" $(( WT % 60 )))
+                mm=$(printf "%02d\n" $(( WT - hh * 60 )))
+                WT="$hh:$mm"
+            fi
+
+            CHECK_IF_WT_HAS_A_hhmm_FORMAT=$(printf '%s' "$WT" | awk 'BEGIN{S="YES"};{
+                c=length($1)-match($1,":");
+                if(c!=2){S="NO";exit}};{
+                gsub(":","",$1);
+                L=length($1);
+                for(i=1;i<=L;i++){
+                    if(substr($1,i,1) !~  /[0-9]/ ){
+                        S="NO";
+                        exit
+                    }
+                }};END{print S}')
+
+            if [[ $CHECK_IF_WT_HAS_A_hhmm_FORMAT == "NO" ]]; then
+                cat << EOF
+    ERROR:
+        Format of '-wt' flag is hh:mm 
+
+            Walltime : $WT
+
+EOF
+                exit 1
+            fi
+        done
     else
-        JOBNAME=${TMPJOBNAME}
+        WT=()
     fi
-    echo "Base name of temporary job files : ${JOBNAME}"
 }
 
-# Instruction for -name flag
+# Instruction for WT
 
-function print_HOWTO_NAME_ {
+function print_HOWTO_WT_ {
     cat << EOF
     -------------------------------------------
-    -name flag
+    -wt flag
 
-    Set a common name for multiple jobs. If not
-    set and multiple -x flags are detected, the
-    common name is set to 'job1_et_al'.
+    Set walltime in 'hh:mm' format. Defaults to
+    infinity.
+
+    Note: The number of -wt flags, if set, must
+    be consistent with number of -x flags.
 
 EOF
 }
@@ -430,13 +481,18 @@ EOF
 function print_HOWTO_ {
     cat << EOF
     -------------------------------------------
-    NHPC101 job submitter HOWTO - ADVANCED
+    PC job submitter HOWTO - ADVANCED
     -------------------------------------------
-    Use '-help' flag to get instructions.
+    Use '-help' flag to get instructions
+
+    Job setup and submission script
+
+        $(dirname $0)/run_job
 
     Available flags
 
-        -set -x  -in  -ref  -np  -nt  -name  -help
+        -set  -x  -in  -ref  -np  -nt  -ng  -wt  -name  -help
+        -ng sets the GPU count (default 0).
         The sequence of input parameters is flexible
 
     Multiple input example code
@@ -456,71 +512,66 @@ EOF
     
     print_HOWTO_NAME_
     print_HOWTO_SETFILE_
-    print_HOWTO_NP_
-    print_HOWTO_NT_
     print_HOWTO_EXELABEL_
+    print_HOWTO_NPTG_
+    print_HOWTO_WT_
     print_HOWTO_INFILE_
     print_HOWTO_REFNAME_
 }
 
 function check_executable_ {
 
-    XDIR=`echo $(grep -w -A 1 'EXEDIR' ${SETFILE} | tail -1)`
+    # command / executable existance
 
-    # command existance
-
-    if [[ ${XDIR} == *'module load'* ]]; then
-        ${XDIR} > /dev/null 2>&1
+    if [[ $XDIR == *'module load'* ]]; then
+        $XDIR > /dev/null 2>&1
         which ${ACOMMAND%% *} > /dev/null 2>&1
         if [[ $? -ne 0 ]]; then
-            cat << EOF >> ${OUTDIR}/${JOBNAME}.log
+            cat << EOF
     ERROR:
         Simulation executable not found.
 
-        Command    : ${ACOMMAND}
+        Command    : $ACOMMAND
         Executable : ${ACOMMAND%% *}
-        Module     : ${XDIR}
+        Module     : $XDIR
 
 EOF
-            exit
+            exit 1
         fi
-
-        # substitute jobname
-
-        ACOMMAND=`echo "${ACOMMAND}" | sed "s/\[job.*\]/${AINNAME}/g"`
     else
-        ls ${XDIR}/${ACOMMAND%% *} > /dev/null 2>&1 
+        ls $XDIR/${ACOMMAND%% *} > /dev/null 2>&1 
         if [[ $? -ne 0 ]]; then
-            cat << EOF >> ${OUTDIR}/${JOBNAME}.log
+            cat << EOF
     ERROR:
         Simulation command not found.
 
-        Command    : ${ACOMMAND}
+        Command    : $ACOMMAND
         Executable : ${ACOMMAND%% *}
-        Directory  : ${XDIR}
+        Directory  : $XDIR
 
 EOF
-            exit
+            exit 1
         fi
-
-        # substitute jobname
-
-        ACOMMAND=`echo "${XDIR}/${ACOMMAND}" | sed "s/\[job.*\]/${AINNAME}/g"`
+        export PATH="$XDIR:$PATH"
     fi
+
+    # substitute jobname
+
+    COMMAND[$i]=$(printf '%s' "$ACOMMAND" | sed "s/\[job.*\]/$AINNAME/g")
 }
 
 function check_mpi_ {
 
-    MDIR=`echo $(grep -w -A 1 'MPIDIR' ${SETFILE} | tail -1)`
+    # command / executable existance
 
-    if [[ ${MDIR} == *'module load'* ]]; then
-        ${MDIR} > /dev/null 2>&1
+    if [[ $MDIR == *'module load'* ]]; then
+        $MDIR > /dev/null 2>&1
     else
-        export PATH="${MDIR}:${PATH}"
+        export PATH="$MDIR:$PATH"
     fi
     which ${AMPICOMMAND%% *} > /dev/null 2>&1
     if [[ $? -ne 0 ]]; then
-        cat << EOF >> ${OUTDIR}/${JOBNAME}.log
+        cat << EOF
     ERROR:
         MPI executable not found.
 
@@ -529,14 +580,14 @@ function check_mpi_ {
         Module     : ${MDIR}
 
 EOF
-        exit
+        exit 1
     fi
 
     # set np and nt
 
-    AMPICOMMAND=$(echo "${AMPICOMMAND}" | sed "s/\${V_NP}/${NP}/g")
-    export OMP_NUM_THREADS=${NT}
-    export OMP_PLACES=threads
+    AMPICOMMAND=$(printf '%s' "$AMPICOMMAND" | sed "s/\${V_NP}/$NP/g")
+    export OMP_NUM_THREADS=$NT
+    # export OMP_PLACES=threads
 }
 
 # Run a single calculation
@@ -546,80 +597,105 @@ function run_calc_ {
     # Input and output file directories
     # Renamed variables: ACOMMAND, AMPICOMMAND, AINFILE, AREFNAME
 
-    JOBFILE=${AINFILE}
+    JOBFILE=$AINFILE
     JOBNAME=${JOBFILE%.*}
     JOBNAME=${JOBNAME##*/}
 
-    OUTDIR=$(realpath ${JOBFILE})
+    OUTDIR=$(realpath $JOBFILE)
     OUTDIR=${OUTDIR%/*}
-    OUTPUT=${JOBNAME}.out
+    # Create a soft link to output file if the detailed info is not printed on screen
+    if [[ -n "$OUTPUT_SOURCE" && "$OUTPUT_SOURCE" != "screen" ]]; then
+        : > "$JOBTMPDIR/$OUTPUT_SOURCE"
+        ln -sfn "$JOBTMPDIR/$OUTPUT_SOURCE" "$OUTDIR/$JOBNAME.out"
+        OUTPUT=$JOBNAME.screen.out
+    else
+        OUTPUT=$JOBNAME.out
+    fi
 
     # Background info
 
-    cat << EOF >> ${OUTDIR}/${JOBNAME}.log
+    cat << EOF >> $OUTDIR/$JOBNAME.log
 ============================================
 Job Executation Background Info
 --------------------------------------------
 EOF
 
-    echo "Job file                : ${JOBFILE}" >> ${OUTDIR}/${JOBNAME}.log | tee -a ${OUTDIR}/${OUTPUT}
-    if [[ -e ${OUTDIR}/${OUTPUT} && -s ${OUTDIR}/${OUTPUT} ]]; then
-        echo "Warning! Output exists: ${OUTDIR}/${OUTPUT}" >> ${OUTDIR}/${JOBNAME}.log | tee -a ${OUTDIR}/${OUTPUT}
-        echo "New data will be attached to the same file." >> ${OUTDIR}/${JOBNAME}.log | tee -a ${OUTDIR}/${OUTPUT}
+    if [[ -e $OUTDIR/$OUTPUT && -s $OUTDIR/$OUTPUT ]]; then
+        echo "Warning! Output exists: $OUTDIR/$OUTPUT" | tee -a $OUTDIR/$OUTPUT >> $OUTDIR/$JOBNAME.log
+        echo "New data will be attached to the same file." | tee -a $OUTDIR/$OUTPUT >> $OUTDIR/$JOBNAME.log
     fi
 
-    echo "Printed output filename : ${OUTDIR}/${OUTPUT}" >> ${OUTDIR}/${JOBNAME}.log
+    echo "Job log                 : $JOBFILE" | tee -a $OUTDIR/$OUTPUT >> $OUTDIR/$JOBNAME.log
+
+    echo "Printed output filename : $OUTDIR/$OUTPUT" >> $OUTDIR/$JOBNAME.log
 
     # Set executing command & MPI
 
     check_executable_
     check_mpi_
-    EXECOMMAND="${AMPICOMMAND} ${ACOMMAND}"
-    echo "MPI command             : ${EXECOMMAND}" >> ${OUTDIR}/${JOBNAME}.log
+    EXECOMMAND="$AMPICOMMAND $ACOMMAND"
+    echo "MPI command             : $EXECOMMAND" >> $OUTDIR/$JOBNAME.log
 
     # Set temporary directory
 
-    JOBTMPDIR=`echo $(grep -w -A 1 'JOB_TMPDIR' ${SETFILE} | tail -1)`
-    if [[ -z ${JOBTMPDIR} || ${JOBTMPDIR} == *'default'* ]]; then # As subdirectory under the current one
-        JOBTMPDIR=$(dirname ${JOBFILE})/${JOBNAME}_tmpfile
-        JOBTMPDIR=`realpath ${JOBTMPDIR}`
+    JOBTMPDIR=$(grep -w -A 1 'JOB_TMPDIR' "$SETFILE" | tail -1 | xargs)
+    if [[ -z $JOBTMPDIR || $JOBTMPDIR == *'default'* ]]; then # As subdirectory under the current one
+        JOBTMPDIR=$(dirname $JOBFILE)/${JOBNAME}_tmpfile
+        JOBTMPDIR=`realpath $JOBTMPDIR`
         move_file=true
-        mkdir -p ${JOBTMPDIR}
-        echo "Temporary directory     : ${JOBTMPDIR}" >> ${OUTDIR}/${JOBNAME}.log
-    elif [[ ${JOBTMPDIR} == *'nodir'* ]]; then # In current directory
-        JOBTMPDIR=$(dirname ${JOBFILE})
-        JOBTMPDIR=`realpath ${JOBTMPDIR}`
+        mkdir -p $JOBTMPDIR
+        echo "Temporary directory     : $JOBTMPDIR" >> $OUTDIR/$JOBNAME.log
+    elif [[ $JOBTMPDIR == *'nodir'* ]]; then # In current directory
+        JOBTMPDIR=$(dirname $JOBFILE)
+        JOBTMPDIR=$(realpath $JOBTMPDIR)
         move_file=false
-        echo "Temporary directory     : ${OUTDIR}" >> ${OUTDIR}/${JOBNAME}.log
+        echo "Temporary file stored under the current directory $OUTDIR" >> $OUTDIR/$JOBNAME.log
     else # In a separate directory
-        JOBTMPDIR=${JOBTMPDIR}/${JOBNAME}_tmpfile
-        JOBTMPDIR=`realpath ${JOBTMPDIR}`
+        JOBTMPDIR=$JOBTMPDIR/${JOBNAME}_tmpfile
+        JOBTMPDIR=$(realpath $JOBTMPDIR)
         move_file=true
-        mkdir -p ${JOBTMPDIR}
-        echo "Temporary directory     : ${JOBTMPDIR}" >> ${OUTDIR}/${JOBNAME}.log
+        mkdir -p $JOBTMPDIR
+        echo "Temporary directory     : $JOBTMPDIR" >> $OUTDIR/$JOBNAME.log
     fi
 
     # Create temporary copy of the script for execution
 
-    SCRIPT="Job_script_${JOBNAME}"
-    sed '1,/^#tag_start_calc/d;/^#tag_end_calc/,$d' $0 > ${JOBTMPDIR}/${SCRIPT}
+    SCRIPT="Job_script_$JOBNAME"
+    sed '1,/^#tag_start_calc/d;/^#tag_end_calc/,$d' $0 > $JOBTMPDIR/$SCRIPT
 
     # Execute file
 
-    cat << EOF  >> ${OUTDIR}/${JOBNAME}.log | tee -a ${OUTDIR}/${OUTPUT}
+    cat << EOF >> $OUTDIR/$JOBNAME.log
+============================================
+Job Executation Report
+--------------------------------------------
+Job Executation Script
+--------------------------------------------
+$JOBTMPDIR/$SCRIPT
+--------------------------------------------
+
+EOF
+    cat << EOF >> "$OUTDIR/$OUTPUT"
+============================================
+EOF
+    cat << EOF | tee -a $OUTDIR/$OUTPUT >> $OUTDIR/$JOBNAME.log
 Running Job Report
 --------------------------------------------
-EXECUTATION SCRIPT : ${JOBTMPDIR}/${SCRIPT}
 DATE START         : $(date)
 
 EOF
 
-    source ${JOBTMPDIR}/${SCRIPT} >> ${OUTDIR}/${JOBNAME}.log
+    # Move files and run job
 
-    cat << EOF >> ${OUTDIR}/${JOBNAME}.log | tee -a ${OUTDIR}/${OUTPUT}
+    source $JOBTMPDIR/$SCRIPT >> $OUTDIR/$JOBNAME.log
+
+    # Job finished
+
+    cd $OUTDIR
+    cat << EOF | tee -a $OUTDIR/$OUTPUT >> $OUTDIR/$JOBNAME.log
 
 DATE END   : $(date)
-Script ${SCRIPT} done.
+Script $SCRIPT done.
 ============================================
 
 EOF
@@ -629,25 +705,52 @@ EOF
 
 function run_post_ {
 
-    POSTSCRIPT="Post_script_${JOBNAME}"
-    sed '1,/^#tag_start_post/d;/^#tag_end_post/,$d' $0 > ${JOBTMPDIR}/${POSTSCRIPT}
-
     # Start post-processing
 
-    cat << EOF >> ${OUTDIR}/${JOBNAME}.log | tee -a ${OUTDIR}/${OUTPUT}
+    cat << EOF | tee -a $OUTDIR/$OUTPUT >> $OUTDIR/$JOBNAME.log
 ============================================
 Post Processing Report
 --------------------------------------------
 Begining of post processing : $(date)
-List of saved files
+--------------------------------------------
+List of saved files from NODE $(hostname)
   TEMPORARY            SAVED
 EOF
 
-    source ${JOBTMPDIR}/${POSTSCRIPT} >> ${OUTDIR}/${JOBNAME}.log
+    # Create temporary copy of the script for execution
+    
+    POSTSCRIPT="Post_script_$JOBNAME"
+    sed '1,/^#tag_start_post/d;/^#tag_end_post/,$d' $0 > $JOBTMPDIR/$POSTSCRIPT
+    source $JOBTMPDIR/$POSTSCRIPT >> $OUTDIR/$JOBNAME.log
 
-    cat << EOF >> ${OUTDIR}/${JOBNAME}.log | tee -a ${OUTDIR}/${OUTPUT}
+    # Calculation summary
+
+    cat << EOF | tee -a $OUTDIR/$OUTPUT >> $OUTDIR/$JOBNAME.log
+--------------------------------------------
+
+Temporary Directory Disk Info
+--------------------------------------------
+  Temporary directory      : $JOBTMPDIR
+
+  Disk usage (df -h)
+$(df -h $JOBTMPDIR 2>&1)
+
+  Detailed file list of Node 0(ls -l .)
+EOF
+
+    cat << EOF >> $OUTDIR/$OUTPUT
+    see $OUTDIR/$JOBNAME.log file
+EOF
+
+    cat << EOF >> $OUTDIR/$JOBNAME.log
+$(ls -l $JOBTMPDIR 2>&1)
+EOF
+
+    cat << EOF | tee -a $OUTDIR/$OUTPUT >> $OUTDIR/$JOBNAME.log
+--------------------------------------------
+
 End of post processing : $(date)
-Script ${POSTSCRIPT} done.
+Script $POSTSCRIPT done.
 ============================================
 
 EOF
@@ -655,21 +758,40 @@ EOF
 
 # Main I/O function
 in_var="header "$@""
-SCRIPTDIR=`dirname $0`
+SCRIPTDIR=$(dirname $0)
 
 get_input_
 
+XDIR=$(grep -w -A 1 'EXEDIR' "$SETFILE" | tail -1 | xargs)
+MDIR=$(grep -w -A 1 'MPIDIR' "$SETFILE" | tail -1 | xargs)
+OUTPUT_SOURCE=$(grep -w -A 1 'OUTPUT_SOURCE' "$SETFILE" | tail -1 | xargs)
 for (( i = 0; i < ${#COMMAND[@]}; i++ )); do
     ACOMMAND=${COMMAND[$i]}
     AMPICOMMAND=${MPICOMMAND[$i]}
     AINFILE=${INFILE[$i]}
     AINNAME=${INNAME[$i]}
     AREFNAME=${REFNAME[$i]}
-
-    run_calc_
+    if [[ ${#WT[@]} -gt 0 ]]; then # set timer
+        thr=${WT[$i]%:*}
+        tmn=${WT[$i]#*:}
+        # numbers starting with 0 are regarded as octal digits. In some old Linux distributions, '10#' is not  available.
+        tt=$(echo "scale=0; $thr*60+$tmn" | bc)
+        timeout ${tt}m run_calc_
+    else
+        run_calc_
+    fi
     run_post_
 done
-exit
+
+# Remove temporary directory
+
+cd $OUTDIR
+if [[ $move_file == true ]]; then
+    rm -fr $JOBTMPDIR
+else
+    rm $JOBTMPDIR/Job_script_$JOBNAME $JOBTMPDIR/Post_script_$JOBNAME
+fi
+exit 0
 
 # Copied content: Below are copied in temporary directory
 # Renamed variables: ACOMMAND, AMPICOMMAND, AINFILE, AREFNAME
@@ -677,22 +799,22 @@ exit
 #tag_start_calc
 # Generate basic information of output file
 
-INPDIR=${OUTDIR}
-cd ${INPDIR}
+INPDIR=$OUTDIR
+cd $INPDIR
 
-cat << EOF | tee -a ${OUTDIR}/${OUTPUT}
+cat << EOF | tee -a $OUTDIR/$OUTPUT
 Pre-Calc Summary
 --------------------------------------------
-  date:                `date`
-  hostname:            `hostname`
-  system:              `uname -a`
-  user:                `whoami`
-  input:               ${OUTDIR}/${JOBFILE##/*}
-  output:              ${OUTDIR}/${OUTPUT}
-  temporary directory: ${JOBTMPDIR}
+  date:                $(date)
+  hostname:            $(hostname)
+  system:              $(uname -a)
+  user:                $(whoami)
+  input:               $OUTDIR/${JOBFILE##/*}
+  output:              $OUTDIR/$OUTPUT
+  temporary directory: $JOBTMPDIR
   executable script:   $0
-  executable dir:      ${XDIR}
-  mpi + exe command:   ${EXECOMMAND}
+  executable dir:      $XDIR
+  mpi + exe command:   $EXECOMMAND
 -------------------------------------------
 
 EOF
@@ -700,235 +822,230 @@ EOF
 # Check and read input file
 # Read mandatory file list - Same as JOBNAME (Table PRE_CALC)
 
-LINE_PRECALC=`grep -nw 'PRE_CALC' ${SETFILE}`
-LINE_PRECALC=`echo "scale=0;${LINE_PRECALC%%:*}+4" | bc`
+LINE_PRECALC=$(grep -nw 'PRE_CALC' $SETFILE)
+LINE_PRECALC=$(( ${LINE_PRECALC%%:*} + 4 ))
 
 # Read table, substitute variable flags and spaces for saved name in JOBTMPDIR
 
-SAVED_NAME=`awk 'NR=="'${LINE_PRECALC}'"{printf("%s", substr($0,1,21))}' ${SETFILE} | sed "s/\[job.*\]/${JOBNAME}/g" | sed "s/\[ref.*\]/${AREFNAME}/g" | sed "s/\s//g"`
+SAVED_NAME=$(awk 'NR=="'$LINE_PRECALC'"{printf("%s", substr($0,1,21))}' $SETFILE | sed "s/\[job.*\]/$JOBNAME/g" | sed "s/\[ref.*\]/$AREFNAME/g" | sed "s/\s//g")
 
 # Read table, substitute variable flags and spaces for temporary name in JOBTMPDIR
 
-TMP_NAME=`awk 'NR=="'${LINE_PRECALC}'"{printf("%s", substr($0,22,21))}' ${SETFILE} | sed "s/\[job.*\]/${JOBNAME}/g" | sed "s/\[ref.*\]/${AREFNAME}/g" | sed "s/\s//g"`
+TMP_NAME=$(awk 'NR=="'$LINE_PRECALC'"{printf("%s", substr($0,22,21))}' $SETFILE | sed "s/\[job.*\]/$JOBNAME/g" | sed "s/\[ref.*\]/$AREFNAME/g" | sed "s/\s//g")
 
-while [[ ${TMP_NAME} != '---------'* && ${move_file} == true ]]; do
+while [[ $TMP_NAME != '---------'* && $move_file == true ]]; do
 
     # List files, to get all matched files in 'SAVED_NAME' settings
 
     if [[ ${SAVED_NAME: -1} == '/' ]]; then
-        filelist=($(ls ${SAVED_NAME} 2>/dev/null)) 2>/dev/null
+        filelist=($(ls $SAVED_NAME 2>/dev/null)) 2>/dev/null
         for ((i=0; i<${#filelist[@]}; i++)); do
-            filelist[$i]=`echo "${SAVED_NAME}${filelist[$i]}"`
+            filelist[$i]="$SAVED_NAME${filelist[$i]}"
         done
     else
         # DO NOT USE. Leads to duplicate file issues in sub-folders.
         # filelist=`find ${INPDIR} -name "${SAVED_NAME}"`
-        filelist=$(ls ${SAVED_NAME} 2>/dev/null)
-        filelist=(${filelist//${INPDIR}\//})
+        filelist=$(ls $SAVED_NAME 2>/dev/null)
+        filelist=(${filelist//$INPDIR\//})
     fi
 
     # Make subdir for files stored in sub-folders 
 
     if [[ ${TMP_NAME: -1} == '/' && ${#filelist[@]} -ge 1 ]]; then
-        mkdir -p "${JOBTMPDIR}/${TMP_NAME}"
+        mkdir -p "$JOBTMPDIR/$TMP_NAME"
     fi
     for file in ${filelist[@]}; do
 
         # Make sure the file is not empty
 
-        if [[ ! -s ${INPDIR}/${file} ]]; then
+        if [[ ! -s $INPDIR/$file ]]; then
             continue
         fi
 
-        TMP_NAME_REAL=${TMP_NAME}
+        TMP_NAME_REAL=$TMP_NAME
 
         # If TMP_NAME is '*', keep the original name
 
-        if [[ ${TMP_NAME} == *'*'* ]]; then
+        if [[ $TMP_NAME == *'*'* ]]; then
             TMP_NAME_REAL=${file##*/}
         fi
 
         # If TMP_NAME ends with '/', update it
 
         if [[ ${TMP_NAME: -1} == '/' ]]; then
-            TMP_NAME_REAL=`echo "${TMP_NAME}${file##*/}"`
+            TMP_NAME_REAL="$TMP_NAME${file##*/}"
         fi
 
         # Find files in INPDIR and  copy them to JOBTMPDIR
 
-        echo "Find input data: ${INPDIR}/${file}" 2>&1 | tee -a ${OUTDIR}/${OUTPUT}
+        echo "Find input data: $INPDIR/$file" 2>&1 | tee -a $OUTDIR/$OUTPUT
 
         # Cover the duplicate file. 
         ## Fix CRYSTRAL d12/d3: JOBFILE takes priority
-        if [[ ${file} == ${JOBFILE##*/} ]]; then
+        if [[ $file == ${JOBFILE##*/} ]]; then
             is_jobfile=true
         else
             is_jobfile=false
         fi
 
-        if [[ -e ${JOBTMPDIR}/${TMP_NAME_REAL} && -s ${JOBTMPDIR}/${TMP_NAME_REAL} ]]; then
-            if [[ ${is_jobfile} != true ]]; then
+        if [[ -e $JOBTMPDIR/$TMP_NAME_REAL && -s $JOBTMPDIR/$TMP_NAME_REAL ]]; then
+            if [[ $is_jobfile != true ]]; then
                 continue
             fi
-            echo "Warning! Duplicate file detected in temporary directory: ${JOBTMPDIR}/${TMP_NAME_REAL}." 2>&1 | tee -a ${OUTDIR}/${OUTPUT}
-            echo "  The file will be covered by the new entry ${INPDIR}/${file}." 2>&1 | tee -a ${OUTDIR}/${OUTPUT}
+            echo "Warning! Duplicate file detected in temporary directory: $JOBTMPDIR/$TMP_NAME_REAL." 2>&1 | tee -a $OUTDIR/$OUTPUT
+            echo "  The file will be covered by the new entry $INPDIR/$file." 2>&1 | tee -a $OUTDIR/$OUTPUT
         fi
-        cp -r ${INPDIR}/${file} ${JOBTMPDIR}/${TMP_NAME_REAL}
-        echo "Input ${file} copied as ${JOBTMPDIR##*/}/${TMP_NAME_REAL}."
+        cp -r $INPDIR/$file $JOBTMPDIR/$TMP_NAME_REAL
+        echo "Input $file copied as ${JOBTMPDIR##*/}/$TMP_NAME_REAL."
     done
 
-    LINE_PRECALC=`echo "scale=0;${LINE_PRECALC}+1" | bc`
-    SAVED_NAME=`awk 'NR=="'${LINE_PRECALC}'"{printf("%s", substr($0,1,21))}' ${SETFILE} | sed "s/\[job.*\]/${JOBNAME}/g" | sed "s/\[ref.*\]/${AREFNAME}/g" | sed "s/\s//g"`
-    TMP_NAME=`awk 'NR=="'${LINE_PRECALC}'"{printf("%s", substr($0,22,21))}' ${SETFILE} | sed "s/\[job.*\]/${JOBNAME}/g" | sed "s/\[ref.*\]/${AREFNAME}/g" | sed "s/\s//g"`
+    LINE_PRECALC=$(( LINE_PRECALC + 1 ))
+    SAVED_NAME=$(awk 'NR=="'$LINE_PRECALC'"{printf("%s", substr($0,1,21))}' $SETFILE | sed "s/\[job.*\]/$JOBNAME/g" | sed "s/\[ref.*\]/$AREFNAME/g" | sed "s/\s//g")
+    TMP_NAME=$(awk 'NR=="'$LINE_PRECALC'"{printf("%s", substr($0,22,21))}' $SETFILE | sed "s/\[job.*\]/$JOBNAME/g" | sed "s/\[ref.*\]/$AREFNAME/g" | sed "s/\s//g")
 done
 
 # Read external file list - Same as REFNAME (Table REF_FILE)
 
-LINE_REF=`grep -nw 'REF_FILE' ${SETFILE}`
-LINE_REF=`echo "scale=0;${LINE_REF%%:*}+4" | bc`
+LINE_REF=$(grep -nw 'REF_FILE' $SETFILE)
+LINE_REF=$(( ${LINE_REF%%:*} + 4 ))
 
 # Read table, substitute variable flags and spaces for saved name in JOBTMPDIR
 
-SAVED_NAME=`awk 'NR=="'${LINE_REF}'"{printf("%s", substr($0,1,21))}' ${SETFILE} | sed "s/\[job.*\]/${JOBNAME}/g" | sed "s/\[ref.*\]/${AREFNAME}/g" | sed "s/\s//g"`
+SAVED_NAME=$(awk 'NR=="'$LINE_REF'"{printf("%s", substr($0,1,21))}' $SETFILE | sed "s/\[job.*\]/$JOBNAME/g" | sed "s/\[ref.*\]/$AREFNAME/g" | sed "s/\s//g")
 
 # Read table, substitute variable flags and spaces for temporary name in JOBTMPDIR
 
-TMP_NAME=`awk 'NR=="'${LINE_REF}'"{printf("%s", substr($0,22,21))}' ${SETFILE} | sed "s/\[job.*\]/${JOBNAME}/g" | sed "s/\[ref.*\]/${AREFNAME}/g" | sed "s/\s//g"`
+TMP_NAME=$(awk 'NR=="'$LINE_REF'"{printf("%s", substr($0,22,21))}' $SETFILE | sed "s/\[job.*\]/$JOBNAME/g" | sed "s/\[ref.*\]/$AREFNAME/g" | sed "s/\s//g")
 
-while [[ ${TMP_NAME} != '---------'* && ${move_file} == true && ${AREFNAME} != 'no' ]]; do
+while [[ $TMP_NAME != '---------'* && $move_file == true && $AREFNAME != 'no' ]]; do
 
     # List files, to get all matched files in 'SAVED_NAME' settings
 
     if [[ ${SAVED_NAME: -1} == '/' ]]; then
-        filelist=($(ls ${SAVED_NAME} 2>/dev/null)) 2>/dev/null
+        filelist=($(ls $SAVED_NAME 2>/dev/null)) 2>/dev/null
         for ((i=0; i<${#filelist[@]}; i++)); do
-            filelist[$i]=`echo "${SAVED_NAME}${filelist[$i]}"`
+            filelist[$i]="$SAVED_NAME${filelist[$i]}"
         done
     else
         # DO NOT USE. Leads to duplicate file issues in sub-folders.
         # filelist=`find ${INPDIR} -name "${SAVED_NAME}"`
-        filelist=$(ls ${SAVED_NAME} 2>/dev/null)
-        filelist=(${filelist//${INPDIR}\//})
+        filelist=$(ls $SAVED_NAME 2>/dev/null)
+        filelist=(${filelist//$INPDIR\//})
     fi
 
     # Make subdir for files stored in sub-folders 
 
     if [[ ${TMP_NAME: -1} == '/' && ${#filelist[@]} -ge 1 ]]; then
-        mkdir -p "${JOBTMPDIR}/${TMP_NAME}"
+        mkdir -p "$JOBTMPDIR/$TMP_NAME"
     fi
     for file in ${filelist[@]}; do
 
         # Make sure the file is not empty
 
-        if [[ ! -s ${INPDIR}/${file} ]]; then
+        if [[ ! -s $INPDIR/$file ]]; then
             continue
         fi
 
-        TMP_NAME_REAL=${TMP_NAME}
+        TMP_NAME_REAL=$TMP_NAME
 
         # If TMP_NAME is '*', keep the original name
 
-        if [[ ${TMP_NAME} == *'*'* ]]; then
+        if [[ $TMP_NAME == *'*'* ]]; then
             TMP_NAME_REAL=${file##*/}
         fi
 
         # If TMP_NAME ends with '/', update it
 
         if [[ ${TMP_NAME: -1} == '/' ]]; then
-            TMP_NAME_REAL=`echo "${TMP_NAME}${file##*/}"`
+            TMP_NAME_REAL=`echo "$TMP_NAME${file##*/}"`
         fi
 
         # Find files in INPDIR and  copy them to JOBTMPDIR
 
-        echo "Find input reference: ${INPDIR}/${file}" 2>&1 | tee -a ${OUTDIR}/${OUTPUT}
+        echo "Find input reference: $INPDIR/$file" 2>&1 | tee -a $OUTDIR/$OUTPUT
 
         # Do not cover the duplicate file.
 
-        if [[ -e ${JOBTMPDIR}/${TMP_NAME_REAL} && -s ${JOBTMPDIR}/${TMP_NAME_REAL} ]]; then
-            echo "Warning! Duplicate file detected in temporary directory: ${JOBTMPDIR}/${TMP_NAME_REAL}." 2>&1 | tee -a ${OUTDIR}/${OUTPUT}
-            echo "  The new reference entry ${INPDIR}/${file} is ignored." 2>&1 | tee -a ${OUTDIR}/${OUTPUT}
+        if [[ -e $JOBTMPDIR/$TMP_NAME_REAL && -s $JOBTMPDIR/$TMP_NAME_REAL ]]; then
+            echo "Warning! Duplicate file detected in temporary directory: $JOBTMPDIR/$TMP_NAME_REAL." 2>&1 | tee -a $OUTDIR/$OUTPUT
+            echo "  The new reference entry $INPDIR/$file is ignored." 2>&1 | tee -a $OUTDIR/$OUTPUT
             continue
         fi
-        cp -r ${INPDIR}/${file} ${JOBTMPDIR}/${TMP_NAME_REAL}
-        echo "Input ${file} copied as ${JOBTMPDIR##*/}/${TMP_NAME_REAL}."
+        cp -r $INPDIR/$file $JOBTMPDIR/$TMP_NAME_REAL
+        echo "Input $file copied as ${JOBTMPDIR##*/}/$TMP_NAME_REAL."
     done
 
-    LINE_REF=`echo "scale=0;${LINE_REF}+1" | bc`
-    SAVED_NAME=`awk 'NR=="'${LINE_REF}'"{printf("%s", substr($0,1,21))}' ${SETFILE} | sed "s/\[job.*\]/${JOBNAME}/g" | sed "s/\[ref.*\]/${AREFNAME}/g" | sed "s/\s//g"`
-    TMP_NAME=`awk 'NR=="'${LINE_REF}'"{printf("%s", substr($0,22,21))}' ${SETFILE} | sed "s/\[job.*\]/${JOBNAME}/g" | sed "s/\[ref.*\]/${AREFNAME}/g" | sed "s/\s//g"`
+    LINE_REF=$(( LINE_REF + 1 ))
+    SAVED_NAME=$(awk 'NR=="'$LINE_REF'"{printf("%s", substr($0,1,21))}' $SETFILE | sed "s/\[job.*\]/$JOBNAME/g" | sed "s/\[ref.*\]/$AREFNAME/g" | sed "s/\s//g")
+    TMP_NAME=$(awk 'NR=="'$LINE_REF'"{printf("%s", substr($0,22,21))}' $SETFILE | sed "s/\[job.*\]/$JOBNAME/g" | sed "s/\[ref.*\]/$AREFNAME/g" | sed "s/\s//g")
 done
 
-echo "All files are synchonised." | tee -a ${OUTDIR}/${OUTPUT}
+echo "All files are synchonised." | tee -a $OUTDIR/$OUTPUT
 
 # Launch calculations
-cat << EOF | tee -a ${OUTDIR}/${OUTPUT}
+cat << EOF | tee -a $OUTDIR/$OUTPUT
 
 Job Ready to Go
 -------------------------------------------
-  Job name       : ${JOBNAME}
-  Command        : ${EXECOMMAND} >> ${OUTDIR}/${OUTPUT} 2>&1
-  Temporary dir  : ${JOBTMPDIR}
-  List of files  : $(ls -l ${JOBTMPDIR} 2>&1)
+  Job name       : $JOBNAME
+  Command        : $EXECOMMAND >> $OUTDIR/$OUTPUT 2>&1
+  Temporary dir  : $JOBTMPDIR
+  List of files  : $(ls -l $JOBTMPDIR 2>&1)
   Input script   :
-$(cat ${JOBFILE})
+$(cat $JOBFILE)
 -------------------------------------------
 
 EOF
-cd ${JOBTMPDIR}
+cd $JOBTMPDIR
 echo "Entering temporary directory..."
 echo "Launching the job..."
 
-echo "${EXECOMMAND} >> ${OUTDIR}/${OUTPUT} 2>&1" | bash
-
-cd ${OUTDIR}
+echo "$EXECOMMAND >> $OUTDIR/$OUTPUT 2>&1" | bash
 
 #tag_end_calc
 
 #tag_start_post
 
-cd ${JOBTMPDIR}
+cd $JOBTMPDIR
 
 # Read POST_CALC list
 
-LINE_POSTCALC=`grep -nw 'POST_CALC' ${SETFILE}`
-LINE_POSTCALC=`echo "scale=0;${LINE_POSTCALC%%:*}+4" | bc`
+LINE_POSTCALC=$(grep -nw 'POST_CALC' $SETFILE)
+LINE_POSTCALC=$(( ${LINE_POSTCALC%%:*} + 4 ))
 
 # Read table, substitute variable flags and spaces for saved name in JOBTMPDIR
 
-SAVED_NAME=`awk 'NR=="'${LINE_POSTCALC}'"{printf("%s", substr($0,1,21))}' ${SETFILE} | sed "s/\[job.*\]/${JOBNAME}/g" | sed "s/\s//g"`
+SAVED_NAME=$(awk 'NR=="'$LINE_POSTCALC'"{printf("%s", substr($0,1,21))}' $SETFILE | sed "s/\[job.*\]/$JOBNAME/g" | sed "s/\s//g")
 
 # Read table, substitute variable flags and spaces for temporary name in JOBTMPDIR
 
-TMP_NAME=`awk 'NR=="'${LINE_POSTCALC}'"{printf("%s", substr($0,22,21))}' ${SETFILE} | sed "s/\[job.*\]/${JOBNAME}/g" | sed "s/\s//g"`
+TMP_NAME=$(awk 'NR=="'$LINE_POSTCALC'"{printf("%s", substr($0,22,21))}' $SETFILE | sed "s/\[job.*\]/$JOBNAME/g" | sed "s/\s//g")
 
-while [[ ${TMP_NAME} != '---------'* && ${move_file} == true ]]; do
+while [[ $TMP_NAME != '---------'* && $move_file == true ]]; do
 
     # List files, to get all matched files in 'TMP_NAME' settings
 
     if [[ ${TMP_NAME: -1} == '/' ]]; then
-        filelist=($(ls ${SAVED_NAME} 2>/dev/null))
+        filelist=($(ls $SAVED_NAME 2>/dev/null))
         for ((i=0; i<${#filelist[@]}; i++)); do
-            filelist[$i]=`echo "${TMP_NAME}${filelist[$i]}"`
+            filelist[$i]="$TMP_NAME${filelist[$i]}"
         done
     else
-        filelist=`find ${JOBTMPDIR} -name "${TMP_NAME}"`
-        filelist=(${filelist//${JOBTMPDIR}\//})
+        # DO NOT USE. Leads to duplicate file issues in sub-folders.
+        # filelist=`find ${JOBTMPDIR} -name "${TMP_NAME}"`
+        filelist=$(ls $TMP_NAME 2>/dev/null)
+        filelist=(${filelist//$JOBTMPDIR\//})
     fi
 
-    # Make subdir for files stored in sub-folders 
-
-    if [[ ${SAVED_NAME: -1} == '/' && ${#filelist[@]} -ge 1 ]]; then
-        mkdir -p "${OUTDIR}/${SAVED_NAME}"
-    fi
     for file in ${filelist[@]}; do
 
         # Make sure the file is not empty
 
-        if [[ ! -s ${JOBTMPDIR}/${file} ]]; then
+        if [[ ! -s $JOBTMPDIR/$file ]]; then
             continue
         fi
 
-        SAVED_NAME_REAL=${SAVED_NAME}
+        SAVED_NAME_REAL=$SAVED_NAME
 
         # If SAVED_NAME is '*', keep the original name
 
@@ -938,59 +1055,34 @@ while [[ ${TMP_NAME} != '---------'* && ${move_file} == true ]]; do
 
         # If SAVED_NAME ends with '/', update it
 
-        if [[  ${SAVED_NAME: -1} == '/' ]]; then
-            SAVED_NAME_REAL=`echo "${SAVED_NAME}${file##*/}"`
+        if [[ ${SAVED_NAME: -1} == '/' ]]; then
+            mkdir -p "$OUTDIR/$SAVED_NAME"
+            SAVED_NAME_REAL="$SAVED_NAME${file##*/}"
         fi
 
         # Copy files - cover the old ones
 
-        if [[ -e ${OUTDIR}/${SAVED_NAME_REAL} && -s ${OUTDIR}/${SAVED_NAME_REAL} ]]; then
-            echo "Warning! Duplicate file detected in out directory: ${OUTDIR}/${SAVED_NAME_REAL}." 2>&1 | tee -a ${OUTDIR}/${OUTPUT}
-            echo "  The file will be covered by the new entry ${JOBTMPDIR}/${file}." 2>&1 | tee -a ${OUTDIR}/${OUTPUT}
+        if [[ -e $OUTDIR/$SAVED_NAME_REAL && -s $OUTDIR/$SAVED_NAME_REAL ]]; then
+            # saved file time
+            stime=$(stat -c %Y $OUTDIR/$SAVED_NAME_REAL)
+            # node file time
+            ntime=$(stat -c %Y $JOBTMPDIR/$file)
+            if [[ $stime -ge $ntime ]]; then
+                # Donot overwrite
+                echo "WARNING! Duplicated file: $SAVED_NAME_REAL is the latest and kept." 2>&1 | tee -a $OUTDIR/$OUTPUT
+                continue
+            else
+                # overwite
+                echo "WARNING! Duplicated file: $SAVED_NAME_REAL is covered by $file." 2>&1 | tee -a $OUTDIR/$OUTPUT
+            fi
         fi
-        echo "${file} ${SAVED_NAME_REAL}" | awk '{printf("  %-21s%-52s"),$1,$2}' 2>&1 | tee -a ${OUTDIR}/${OUTPUT}
-        ls -l ${file} | awk '{printf("  %-8s %s %s %s\n"),$5,$6,$7,$8}' 2>&1 | tee -a ${OUTDIR}/${OUTPUT}
-        cp -r ${JOBTMPDIR}/${file} ${OUTDIR}/${SAVED_NAME_REAL}
+        echo "$file $SAVED_NAME_REAL" | awk '{printf("  %-21s%-52s"),$1,$2}' 2>&1 | tee -a $OUTDIR/$OUTPUT
+        ls -l $JOBTMPDIR/$file | awk '{printf("  %-8s %s %s %s\n"),$5,$6,$7,$8}' 2>&1 | tee -a $OUTDIR/$OUTPUT
+        cp -r $JOBTMPDIR/$file $OUTDIR/$SAVED_NAME_REAL
     done
 
-    LINE_POSTCALC=`echo "scale=0;${LINE_POSTCALC%%:*}+1" | bc`
-    SAVED_NAME=`awk 'NR=="'${LINE_POSTCALC}'"{printf("%s", substr($0,1,21))}' ${SETFILE} | sed "s/\[job.*\]/${JOBNAME}/g" | sed "s/\s//g"`
-    TMP_NAME=`awk 'NR=="'${LINE_POSTCALC}'"{printf("%s", substr($0,22,21))}' ${SETFILE} | sed "s/\[job.*\]/${JOBNAME}/g" | sed "s/\s//g"`
+    LINE_POSTCALC=$(( ${LINE_POSTCALC%%:*} + 1 ))
+    SAVED_NAME=$(awk 'NR=="'$LINE_POSTCALC'"{printf("%s", substr($0,1,21))}' $SETFILE | sed "s/\[job.*\]/$JOBNAME/g" | sed "s/\s//g")
+    TMP_NAME=$(awk 'NR=="'$LINE_POSTCALC'"{printf("%s", substr($0,22,21))}' $SETFILE | sed "s/\[job.*\]/$JOBNAME/g" | sed "s/\s//g")
 done
-
-# Calculation summary
-
-cat << EOF | tee -a ${OUTDIR}/${OUTPUT}
---------------------------------------------
-
-Temporary Directory Disk Info
---------------------------------------------
-  Temporary directory      : ${JOBTMPDIR}
-
-  Disk usage (df -h)
-$(df -h ${JOBTMPDIR} 2>&1)
-
-  Usage by folders (du -m)
-$(du -m ${JOBTMPDIR} 2>&1)
-
-  Detailed file list (ls -l .)
-    see ${OUTDIR}/${JOBNAME}.log file
-EOF
-cat << EOF
-$(ls -l . 2>&1)
-EOF
-cat << EOF | tee -a ${OUTDIR}/${OUTPUT}
---------------------------------------------
-
-EOF
-
-# Remove temporary directory
-
-cd ${OUTDIR}
-if [[ ${move_file} == true ]]; then
-    rm -fr ${JOBTMPDIR}
-else
-    rm Job_script_${JOBNAME} Post_script_${JOBNAME}
-fi
-
 #tag_end_post
