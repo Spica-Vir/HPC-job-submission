@@ -72,7 +72,7 @@ EOF
     fi
 
     SCRIPTDIR=$(printf "%s\n" $SCRIPTDIR 2>&1 | sed -r 's/.*\:(.*)\:.*/\1/' | sed 's/[[:space:]]//g' | envsubst) # Ignore errors
-    SCRIPTDIR=$(realpath $SCRIPTDIR)
+    SCRIPTDIR=$(realpath -m $SCRIPTDIR)
     source_dir=$(realpath "$(dirname "$0")")
     if [[ $source_dir == $SCRIPTDIR ]]; then
         cat << EOF
