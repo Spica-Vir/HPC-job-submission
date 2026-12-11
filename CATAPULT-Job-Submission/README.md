@@ -156,16 +156,17 @@ If `-ng` is not given, by default the code uses `NGPU_PER_NODE` times number of 
 The following example uses a GPU version of VASP, 1 GPU per node:
 
 ``` console
-$ Gvasp6 -partition gpu -in mgo.in -nd 2 -ng 2 -wt 01:00
+$ Gvasp6 -in mgo.in -nd 2 -ng 2 -wt 01:00
 ```
 
 ### Common Outputs
 
 Although codes/software differ from each other, 2 common outputs are generated. 
 
-**.out file**  
+**.out / .screen.out file**  
 Output information of the code.
 Also includes the input file and basic information from the job submission script, such as the path to the ephemeral directory and files copied.
+If the main output is not the screen output (e.g., OUTCAR vs. OSZICAR for VASP), a soft link is created for the main output as '.out', and the screen output is available locally as '.screen.out'.
 
 **slurm-`${SLURM_JOB_ID}`.out file / .log file**  
 A verbose version output, error and warning messages (screen outputs) of job submission script & MPI, for debugging.
@@ -297,7 +298,7 @@ This part is skipped if `JOB_TMPDIR` is 'nodir'.
 
 In practice, `run_exec` and `post_proc` scan all the formats listed and moves all the matching files forward and backward.
 Missing files will in any case not lead to abruption of jobs since file existence has been checked when generating slurm files. 
-However, the priority changes when duplicate files are found in distination directory (ephemeral for `PRE_CALC` and `REF_FILE`, input for `POST_CALC`).
+However, the priority changes when duplicate files are found in destination directory (ephemeral for `PRE_CALC` and `REF_FILE`, input for `POST_CALC`).
 In all cases, that would lead to a warning message in both .out and .log files.
 
 1. When duplicate file is defined in `PRE_CALC`, `run_exec` will cover the old one with the new entry, unless the old one is the file specified by `-in` flag.  
@@ -319,7 +320,7 @@ Note:
 
 1. Typically the `text*` expression is used in `SAVED` column and `*` is used in `TEMPORARY` column. `/` can be used in both.  
 2. In `SAVED` colume, both `PRE_CALC` and `POST_CALC` allow `[job]` only, while `REF_FILE` allows `[ref]` only.  
-3. In practice, any text begins with `[job` or `[ref` and ends with `]` are recognized and substituted. In fact, in files configured eariler, keywords `[jobname]` and `[refname]` were used. New keywords are adopted to spare space for command options.  
+3. In practice, any text begins with `[job` or `[ref` and ends with `]` are recognized and substituted. In fact, in files configured earlier, keywords `[jobname]` and `[refname]` were used. New keywords are adopted to spare space for command options.  
 4. In principle, `[job]` and `[ref]` can be placed at any part of the file name, but it is strongly recommended to keep them as the beginning of file name to keep the consistency.
 
 **`JOB_SUBMISSION_TEMPLATE` and `${V_VARIABLE}`**
