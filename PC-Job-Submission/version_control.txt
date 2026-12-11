@@ -4,6 +4,7 @@ Width of columns: CODE - 21; VERSION - 11; DATE - 21; AUTHOR - 21; CONTACT - 31;
 CODE                 VERSION    DATE                 AUTHOR               CONTACT                        ACKNOWLEDGEMENT
 -----------------------------------------------------------------------------------------------------------------------------------
 core                 v2.0       Dec.11, 26           Spica-Vir            BIT, spica.h.zhou@gmail.com
+VASP6                v0.1       Dec.11, 26           Spica-Vir            BIT, spica.h.zhou@gmail.com
 CRYSTAL23            v1.0       Dec.11, 26           Spica-Vir            BIT, spica.h.zhou@gmail.com
 CRYSTAL17            v0.1       Jun.26, 23           Spica-Vir            ICL, spica.h.zhou@gmail.com
 -----------------------------------------------------------------------------------------------------------------------------------

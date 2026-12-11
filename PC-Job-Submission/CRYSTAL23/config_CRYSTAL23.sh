@@ -49,7 +49,7 @@ function get_scriptdir {
     Please specify your installation path.
 
     Default Option
-    ~/etc/runCRYSTAL23
+    $HOME/etc/runCRYSTAL23
 
 EOF
 #---- END_USER ----#
@@ -58,16 +58,22 @@ EOF
 
     if [[ -z $SCRIPTDIR ]]; then
 #---- BEGIN_USER ----# if input is empty, use default
-        SCRIPTDIR="$HOME/etc/runCRYSTAL23"
+        SCRIPTDIR=$HOME/etc/runCRYSTAL23
 #---- END_USER ----#
     fi
 
     if [[ ${SCRIPTDIR: -1} == '/' ]]; then
         SCRIPTDIR=${SCRIPTDIR%/*}
     fi
+
     
-	SCRIPTDIR=$(realpath $(echo $SCRIPTDIR) 2>&1 | sed -r 's/.*\:(.*)\:.*/\1/' | sed 's/[[:space:]]//g') # Ignore errors
-    source_dir=$(realpath $(dirname $0))
+    if [[ $SCRIPTDIR == '~' || $SCRIPTDIR == '~/'* ]]; then
+        SCRIPTDIR="$HOME${SCRIPTDIR:1}"
+    fi
+
+    SCRIPTDIR=$(printf "%s\n" $SCRIPTDIR 2>&1 | sed -r 's/.*\:(.*)\:.*/\1/' | sed 's/[[:space:]]//g' | envsubst) # Ignore errors
+    SCRIPTDIR=$(realpath $SCRIPTDIR)
+    source_dir=$(realpath "$(dirname "$0")")
     if [[ $source_dir == $SCRIPTDIR ]]; then
         cat << EOF
 --------------------------------------------------------------------------------
@@ -85,7 +91,7 @@ EOF
 
 EOF
             rm -r $SCRIPTDIR
-        fi
+		fi
     fi
 }
 
@@ -152,16 +158,16 @@ EOF
 #---- BEGIN_USER ----# if input is empty, use default
         MPIDIR='module load RunEnv/Intel-2023.1.0'
 #---- END_USER ----#
-    fi
-
-    if [[ ! -d $MPIDIR && ($MPIDIR != *'module load'*) ]]; then
-        cat << EOF
+    else
+		if [[ ! -d $MPIDIR && ($MPIDIR != *'module load'*) ]]; then
+			cat << EOF
 --------------------------------------------------------------------------------
     Error: Directory or command does not exist. Check your input: $MPIDIR
 
 EOF
-        exit
-    fi
+			exit
+		fi
+	fi
 
     if [[ $MPIDIR == *'module load'* ]]; then
         $MPIDIR > /dev/null 2>&1

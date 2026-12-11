@@ -49,25 +49,32 @@ function get_scriptdir {
     Please specify your installation path.
 
     Default Option
-    ~/etc/runVASP6
+    $HOME/etc/runVASP6
 
 EOF
 #---- END_USER ----#
 
-    read -p " " SCRIPTDIR
+    IFS= read -r -p " " SCRIPTDIR || exit 1
 
     if [[ -z $SCRIPTDIR ]]; then
 #---- BEGIN_USER ----# if input is empty, use default
-        SCRIPTDIR="$HOME/etc/runVASP6"
+        SCRIPTDIR=$HOME/etc/runVASP6
 #---- END_USER ----#
     fi
+
+    # Expand directory input such as ~/test, $HOME/test, or ${SCRATCH}/test.
 
     if [[ ${SCRIPTDIR: -1} == '/' ]]; then
         SCRIPTDIR=${SCRIPTDIR%/*}
     fi
-    
-	SCRIPTDIR=$(realpath $(echo $SCRIPTDIR) 2>&1 | sed -r 's/.*\:(.*)\:.*/\1/' | sed 's/[[:space:]]//g') # Ignore errors
-    source_dir=$(realpath $(dirname $0))
+
+    if [[ $SCRIPTDIR == '~' || $SCRIPTDIR == '~/'* ]]; then
+        SCRIPTDIR="$HOME${SCRIPTDIR:1}"
+    fi
+
+    SCRIPTDIR=$(printf "%s\n" $SCRIPTDIR 2>&1 | sed -r 's/.*\:(.*)\:.*/\1/' | sed 's/[[:space:]]//g' | envsubst) # Ignore errors
+    SCRIPTDIR=$(realpath $SCRIPTDIR)
+    source_dir=$(realpath "$(dirname "$0")")
     if [[ $source_dir == $SCRIPTDIR ]]; then
         cat << EOF
 --------------------------------------------------------------------------------
@@ -152,16 +159,16 @@ EOF
 #---- BEGIN_USER ----# if input is empty, use default
         MPIDIR=''
 #---- END_USER ----#
-    fi
-
-    if [[ ! -d $MPIDIR && ($MPIDIR != *'module load'*) ]]; then
-        cat << EOF
+	else
+		if [[ ! -d $MPIDIR && ($MPIDIR != *'module load'*) ]]; then
+			cat << EOF
 --------------------------------------------------------------------------------
     Error: Directory or command does not exist. Check your input: $MPIDIR
 
 EOF
-        exit
-    fi
+			exit
+		fi
+	fi
 
     if [[ $MPIDIR == *'module load'* ]]; then
         $MPIDIR > /dev/null 2>&1
