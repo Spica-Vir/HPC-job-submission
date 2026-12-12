@@ -583,11 +583,30 @@ EOF
         exit 1
     fi
 
-    # set np and nt
+    # set np and nt - collectively set when creating the temporary copy of the execution script
 
-    AMPICOMMAND=$(printf '%s' "$AMPICOMMAND" | sed "s/\${V_NP}/$NP/g")
-    export OMP_NUM_THREADS=$NT
+    # AMPICOMMAND=$(printf '%s' "$AMPICOMMAND" | sed "s/\${V_NP}/$NP/g")
+    # export OMP_NUM_THREADS=$NT
     # export OMP_PLACES=threads
+}
+
+# get the template commands required before job lauching, from JOB_SUBMISSION_TEMPLATE
+
+function get_subtemplate_ {
+
+    BG_PRERUN=$(grep -nw 'JOB_SUBMISSION_TEMPLATE' "$SETFILE")
+    BG_PRERUN=$(( ${BG_PRERUN%%:*}+2 ))
+
+    line_endflag=$BG_PRERUN
+    endflag=$(sed -n "$line_endflag"p "$SETFILE")
+
+    while [[ $endflag != '------------'* ]]; do
+        line_endflag=$(( line_endflag + 1 ))
+        endflag=$(sed -n "$line_endflag"p "$SETFILE")
+    done
+
+    ED_PRERUN=$(( line_endflag - 1 ))
+    PRERUN=$(sed -n "$BG_PRERUN","$ED_PRERUN"p "$SETFILE")
 }
 
 # Run a single calculation
@@ -634,7 +653,6 @@ EOF
     check_executable_
     check_mpi_
     EXECOMMAND="$AMPICOMMAND $ACOMMAND"
-    echo "MPI command             : $EXECOMMAND" >> $OUTDIR/$JOBNAME.log
 
     # Set temporary directory
 
@@ -661,7 +679,20 @@ EOF
     # Create temporary copy of the script for execution
 
     SCRIPT="Job_script_$JOBNAME"
-    sed '1,/^#tag_start_calc/d;/^#tag_end_calc/,$d' $0 > $JOBTMPDIR/$SCRIPT
+    rm $JOBTMPDIR/$SCRIPT > /dev/null 2>&1
+
+    get_subtemplate_
+    if [[ $PRERUN != '' ]]; then
+        cat << EOF > $JOBTMPDIR/$SCRIPT
+$PRERUN
+EOF
+    fi
+    sed '1,/^#tag_start_calc/d;/^#tag_end_calc/,$d' $0 >> $JOBTMPDIR/$SCRIPT
+    sed -i "s|\$EXECOMMAND|$EXECOMMAND|g" $JOBTMPDIR/$SCRIPT # EXECOMMAND can contain placeholders
+    sed -i "s|\${V_JOBNAME}|$JOBNAME|g" $JOBTMPDIR/$SCRIPT
+    sed -i "s|\${V_NP}|$NP|g" $JOBTMPDIR/$SCRIPT
+    sed -i "s|\${V_NT}|$NT|g" $JOBTMPDIR/$SCRIPT
+    sed -i "s|\${V_NG}|$NG|g" $JOBTMPDIR/$SCRIPT
 
     # Execute file
 
@@ -983,6 +1014,7 @@ done
 echo "All files are synchonised." | tee -a $OUTDIR/$OUTPUT
 
 # Launch calculations
+
 cat << EOF | tee -a $OUTDIR/$OUTPUT
 
 Job Ready to Go

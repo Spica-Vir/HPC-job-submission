@@ -220,9 +220,9 @@ function set_settings {
     LINE_EXE=$(( ${LINE_EXE%:*} + 3 ))
     #---- BEGIN_USER ----# MPI+executable options
     sed -i "$LINE_EXE"a'\
-std        mpirun -np ${V_NP} --mca coll_hcoll_enable 0 --bind-to core  --map-by slot:PE=$OMP_NUM_THREADS vasp_std                   Standard parallel VASP\
-ncl        mpirun -np ${V_NP} --mca coll_hcoll_enable 0 --bind-to core  --map-by slot:PE=$OMP_NUM_THREADS vasp_ncl                   Non-collinear parallel VASP\
-gam        mpirun -np ${V_NP} --mca coll_hcoll_enable 0 --bind-to core  --map-by slot:PE=$OMP_NUM_THREADS vasp_gam                   Gamma-only parallel VASP' $SETFILE
+std        mpirun -np ${V_NP} --bind-to core                            vasp_std                                                     Standard parallel VASP\
+ncl        mpirun -np ${V_NP} --bind-to core                            vasp_ncl                                                     Non-collinear parallel VASP\
+gam        mpirun -np ${V_NP} --bind-to core                            vasp_gam                                                     Gamma-only parallel VASP' $SETFILE
 #---- END_USER ----#
 
     # Input file table
@@ -283,7 +283,13 @@ gam        mpirun -np ${V_NP} --mca coll_hcoll_enable 0 --bind-to core  --map-by
 #---- BEGIN_USER ----# 
     cat << EOF >> $SETFILE
 ----------------------------------------------------------------------------------------
+# MPI
+export OMPI_MCA_coll_hcoll_enable=0
+export OMPI_MCA_rmaps_base_mapping_policy="ppr:\${V_NG}:node:PE=\$OMP_NUM_THREADS"
 
+# theadings
+export OMP_NUM_THREADS=\${V_NT}
+export OMP_PLACES=cores
 ----------------------------------------------------------------------------------------
 
 EOF
