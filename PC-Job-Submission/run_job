@@ -338,8 +338,6 @@ EOF
 
     if [[ -z $NP ]]; then # No -np
         if [[ $NG -eq 0 ]]; then
-            NP=$NG 
-        else
             NP=$DNP
             cat << EOF
     WARNING:
@@ -347,6 +345,8 @@ EOF
         Set NP to the allowed max, NCPU_PER_NODE = $NP.
 
 EOF
+        else
+            NP=$NG
         fi
     else
         if [[ $NP -gt $DNP ]]; then # -ng greater than default

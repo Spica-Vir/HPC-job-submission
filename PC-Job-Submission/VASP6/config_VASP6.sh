@@ -308,10 +308,10 @@ function set_commands {
     fi
 #---- BEGIN_USER ----# Alias commands. The 'chmod' command should be kept unmodified
     echo "# >>> begin VASP6 job submitter settings >>>" >> ${HOME}/.bashrc
-    echo "alias Pvasp6='$CTRLDIR/gen_sub -x std -set $SCRIPTDIR/settings'" >> $HOME/.bashrc
-    echo "alias Pvasp6_g='$CTRLDIR/gen_sub -x gam -set $SCRIPTDIR/settings'" >> $HOME/.bashrc
-    echo "alias Pvasp6_nc='$CTRLDIR/gen_sub -x ncl -set $SCRIPTDIR/settings'" >> $HOME/.bashrc
-    echo "alias Xvasp6='$CTRLDIR/gen_sub -set $SCRIPTDIR/settings'" >> $HOME/.bashrc
+    echo "alias Pvasp6='$CTRLDIR/run_job -x std -set $SCRIPTDIR/settings'" >> $HOME/.bashrc
+    echo "alias Pvasp6_g='$CTRLDIR/run_job -x gam -set $SCRIPTDIR/settings'" >> $HOME/.bashrc
+    echo "alias Pvasp6_nc='$CTRLDIR/run_job -x ncl -set $SCRIPTDIR/settings'" >> $HOME/.bashrc
+    echo "alias Xvasp6='$CTRLDIR/run_job -set $SCRIPTDIR/settings'" >> $HOME/.bashrc
     echo "alias SETvasp6='cat $SCRIPTDIR/settings'" >> $HOME/.bashrc
     echo "alias HELPvasp6='source $CONFIGDIR/run_help gensub'" >> $HOME/.bashrc
     echo "chmod -R 'u+r+w+x' $CTRLDIR" >> $HOME/.bashrc
